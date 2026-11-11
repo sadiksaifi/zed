@@ -5,6 +5,8 @@ Published tags are immutable. Another release on the same date adds `.1`, `.2`, 
 
 ## Patches
 
+- `feat(gpui): report the cursor style a frame requests at the mouse in tests`
+
 - `fix(gpui_macos): preserve Command-Period and editing-selector offer phases`
 - `fix(gpui_macos): turn off the AutoFill heuristic controller on macOS 26`
 
