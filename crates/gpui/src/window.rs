@@ -5839,10 +5839,13 @@ impl Window {
             PlatformInput::MouseMove(_)
             | PlatformInput::MouseDown(_)
             | PlatformInput::FileDrop(
-                FileDropEvent::Entered { .. }
-                | FileDropEvent::Pending { .. }
-                | FileDropEvent::Submit { .. },
+                FileDropEvent::Entered { .. } | FileDropEvent::Submit { .. },
             ) => InputModality::Mouse,
+            // X11 reports drag motion before it knows whether the drag carries files, so only an
+            // established file drag counts.
+            PlatformInput::FileDrop(FileDropEvent::Pending { .. }) if cx.active_drag.is_some() => {
+                InputModality::Mouse
+            }
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
@@ -9229,6 +9232,31 @@ mod tests {
             painted_hover.get(),
             Some(true),
             "a drop keeps the pointer over the window"
+        );
+
+        // X11 reports drag motion and exit for a drag that never offered files.
+        let still_keyboard = cx
+            .update_window(window, |_, window, cx| {
+                window.dispatch_event(
+                    KeyDownEvent {
+                        keystroke: Keystroke::parse("a").expect("valid keystroke"),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(FileDropEvent::Pending { position }.to_platform_input(), cx);
+                window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
+                window.draw(cx).clear(cx);
+                window.last_input_was_keyboard()
+            })
+            .expect("unsupported drag crosses the window");
+        assert!(still_keyboard, "a drag without files is not mouse input");
+        assert_eq!(
+            painted_hover.get(),
+            Some(false),
+            "a drag without files leaves nothing hovered"
         );
     }
 
