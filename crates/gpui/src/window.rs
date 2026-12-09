@@ -5834,7 +5834,15 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            // A file drag from another application moves the pointer over the window, so it counts
+            // as mouse input. Otherwise a drop after typing reaches no drop target.
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::FileDrop(
+                FileDropEvent::Entered { .. }
+                | FileDropEvent::Pending { .. }
+                | FileDropEvent::Submit { .. },
+            ) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
@@ -9073,6 +9081,61 @@ mod tests {
             cx.test_window(failed.window).external_drag_files(),
             [(failed_path, true)]
         );
+    }
+
+    struct ExternalDropView(Rc<RefCell<Vec<PathBuf>>>);
+
+    impl Render for ExternalDropView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().on_drop({
+                let observed_drops = self.0.clone();
+                move |paths: &ExternalPaths, _, _| {
+                    observed_drops
+                        .borrow_mut()
+                        .extend(paths.paths().iter().cloned())
+                }
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn file_drop_after_keyboard_input_reaches_drop_target(cx: &mut TestAppContext) {
+        let observed_drops = Rc::new(RefCell::new(Vec::new()));
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let observed_drops = observed_drops.clone();
+                move |_, _| ExternalDropView(observed_drops)
+            })
+            .into();
+        let path = PathBuf::from("/tmp/dropped-after-typing");
+        let position = point(px(30.), px(30.));
+
+        let update_result = cx.update_window(window, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.dispatch_event(
+                KeyDownEvent {
+                    keystroke: Keystroke::parse("a").expect("valid keystroke"),
+                    is_held: false,
+                    prefer_character_input: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                FileDropEvent::Entered {
+                    position,
+                    paths: ExternalPaths([path.clone()].into_iter().collect()),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+        });
+        assert!(
+            update_result.is_ok(),
+            "failed to drop into window: {update_result:?}"
+        );
+        assert_eq!(observed_drops.borrow().as_slice(), [path]);
     }
 
     struct FocusForwarder {
