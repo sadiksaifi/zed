@@ -5,6 +5,8 @@ Published tags are immutable. Another release on the same date adds `.1`, `.2`, 
 
 ## Patches
 
+- `fix(gpui): count external file drags as mouse input`
+
 - `feat(gpui): report the cursor style a frame requests at the mouse in tests`
 
 - `fix(gpui_macos): preserve Command-Period and editing-selector offer phases`
